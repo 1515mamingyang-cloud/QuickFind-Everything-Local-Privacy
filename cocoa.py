@@ -61,3 +61,14 @@ def hotkey(show):
     hot=bind(carbon,'RegisterEventHotKey',c.c_int,c.c_uint32,c.c_uint32,Pair,P,c.c_uint32,P)
     token=P()
     return install(app,wake,1,c.byref(Pair(0x6b657962,5)),None,None)==0 and hot(49,2048,Pair(0x51464e44,1),app,0,c.byref(token))==0
+
+class Point(c.Structure):
+    _fields_=[('x',D),('y',D)]
+
+def bounds(view):
+    if os.uname().machine=='x86_64':
+        out=Rect()
+        fn=c.CFUNCTYPE(None,c.POINTER(Rect),P,P)(('objc_msgSend_stret',lib))
+        fn(c.byref(out),view,S('bounds'))
+        return out
+    return m(view,'bounds',r=Rect)

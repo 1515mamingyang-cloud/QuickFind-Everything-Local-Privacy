@@ -57,7 +57,9 @@ def main():
     v(field,'setTarget:',delegate);v(field,'setAction:',S('submit:'))
     v(field,'setSendsSearchStringImmediately:',B(False))
     v(field,'setSendsWholeSearchString:',B(True))
-    menuBtn=label(21,476,463,'搜索范围   ·   本机全部可访问目录',10)
+    button(15,473,102,'复制路径','copyPath',12)
+    button(120,473,143,'在访达显示  ⌘R','reveal',12)
+    menuBtn=label(276,476,210,'本机全部可访问目录',10)
     v(menuBtn,'setToolTip:',string('从 / 开始，跳过虚拟设备、系统重复挂载和无权读取的目录。'))
     filterpath=button(503,473,93,'匹配路径','changed',9,True)
     dirs=button(601,473,94,'仅文件夹','changed',9,True)
@@ -67,10 +69,10 @@ def main():
     scroll=place(box('NSScrollView',0,55,920,407),18)
     v(scroll,'setHasVerticalScroller:',B(True));v(scroll,'setAutohidesScrollers:',B(True))
     table=box('NSTableView',0,0,920,407)
-    for key,title,width in [('name','名称',440),('base','所在目录',456)]:
+    for key,title,width in [('name','名称',330),('base','所在目录',242),('modified','最后修改日期',148),('created','创建日期',148)]:
         col=m(m('NSTableColumn','alloc'),'initWithIdentifier:',string(key))
         v(col,'setTitle:',string(title));v(col,'setWidth:',D(width))
-        v(col,'setMinWidth:',D(125));v(col,'setEditable:',B(False))
+        v(col,'setMinWidth:',D(144 if key in ('modified','created') else 110));v(col,'setEditable:',B(False))
         v(m(col,'dataCell'),'setLineBreakMode:',I(5))
         v(table,'addTableColumn:',col)
     v(table,'setUsesAlternatingRowBackgroundColors:',B(True))
@@ -79,9 +81,7 @@ def main():
     v(table,'setDataSource:',delegate)
     v(table,'setTarget:',delegate);v(table,'setDoubleAction:',S('openFile:'))
     v(scroll,'setDocumentView:',table)
-    status=label(20,16,530,'正在读取本机索引…',34)
-    button(552,11,97,'复制路径','copyPath',33)
-    button(653,11,145,'在访达显示  ⌘R','reveal',33)
+    status=label(20,16,750,'正在读取本机索引…',34)
     button(804,11,99,'打开  ↩','openFile',33)
     v(window,'setInitialFirstResponder:',field)
     v(app,'setApplicationIconImage:',m(m('NSImage','alloc'),'initWithContentsOfFile:',string(os.path.join(os.path.dirname(__file__),'QuickFind.icns'))))
@@ -126,6 +126,18 @@ def main():
         assert not m(attr,'attribute:atIndex:effectiveRange:',bg,I(4),None)
         assert spans('café.txt','CAFÉ')==[(0,5)]
         print('Yellow keyword highlight OK',hits)
+        sample=list(buildrows('/tmp',[(str(i),False) for i in range(400)]))
+        present(sample,True)
+        v(table,'scrollRowToVisible:',I(210))
+        v(table,'selectRowIndexes:byExtendingSelection:',m('NSIndexSet','indexSetWithIndex:',I(205)),B(False))
+        clip=m(scroll,'contentView')
+        y=bounds(clip).y
+        step=m(table,'rowHeight',r=D)+m(table,'intercellSpacing',r=Size).h
+        present([sample[-1]]+sample[:-1],False)
+        assert current()=='/tmp/205'
+        assert abs(bounds(clip).y-y-step)<1,(y,bounds(clip).y,step)
+        assert dates(__file__,0)[0]!='—'
+        print('scroll PASS',y,bounds(clip).y)
         print('window + table + search ready, hotkey',active,flush=True);return
     v(app,'run')
 class Size(c.Structure):
@@ -169,9 +181,52 @@ def submit(*_):
 def request(*_):
     if _:service.check()
     service.request(text(m(field,'stringValue')),m(filterpath,'state',r=I),m(dirs,'state',r=I))
+lastQuery=None
+pending=False
+nextSync=0
+def query():
+    return text(m(field,'stringValue')),bool(m(filterpath,'state',r=I)),bool(m(dirs,'state',r=I))
+
+def present(new,reset):
+    global rows
+    clip=m(scroll,'contentView')
+    rect=bounds(clip)
+    step=m(table,'rowHeight',r=D)+m(table,'intercellSpacing',r=Size).h
+    first=max(0,int(rect.y/step))
+    selected=m(table,'selectedRow',r=I)
+    def locate(old,fallback):
+        if not 0<=old<len(rows):return fallback
+        try:return new.index(rows[old])
+        except ValueError:return fallback
+    if not reset and rows==new:
+        v(table,'setNeedsDisplay:',B(True))
+        return
+    target=0 if reset else locate(selected,-1)
+    anchor=first if reset else locate(first,first)
+    rows=new
+    v(table,'reloadData')
+    if rows and target>=0:
+        v(table,'selectRowIndexes:byExtendingSelection:',m('NSIndexSet','indexSetWithIndex:',I(target)),B(False))
+    else:v(table,'deselectAll:',None)
+    if reset:
+        if rows:v(table,'scrollRowToVisible:',I(0))
+    else:
+        v(clip,'scrollToPoint:',Point(rect.x,rect.y+(anchor-first)*step))
+        v(scroll,'reflectScrolledClipView:',clip)
+
+@lru_cache(512)
+def dates(path,bucket):
+    def fmt(t):
+        if not t:return '—'
+        try:return time.strftime('%Y-%m-%d %H:%M',time.localtime(t))
+        except (OSError,ValueError,OverflowError):return '—'
+    try:s=os.lstat(path)
+    except OSError:return '—','—'
+    return fmt(s.st_mtime),fmt(getattr(s,'st_birthtime',None))
+
 def tick(*_):
     global rows,shown,visibleQuery,visiblePath
-    dirty=False
+    global lastQuery,pending,nextSync
     while True:
         try:event=service.events.get_nowait()
         except queue.Empty:break
@@ -179,21 +234,26 @@ def tick(*_):
             _,e,p,blocks,n=event
             if e!=service.epoch:continue
             service.blocks[p]=blocks;service.notes[p]=n
-            dirty=True
+            pending=True
         elif event[1]==service.version:
-            _,shown,rows,ms=event
-            visibleQuery=text(m(field,"stringValue"))
-            visiblePath=bool(m(filterpath,"state",r=I))
-            v(table,'reloadData')
-            if rows:
-                v(table,'selectRowIndexes:byExtendingSelection:',m('NSIndexSet','indexSetWithIndex:',I(0)),B(False))
-                v(table,'scrollRowToVisible:',I(0))
+            _,shown,new,ms=event
+            key=query()
+            visibleQuery,visiblePath,_=key
+            dates.cache_clear()
+            present(new,key!=lastQuery)
+            lastQuery=key
             setstatus(f'{len(rows):,} 项   ·   {ms:.0f} ms   ·   '+(' / '.join(dict.fromkeys(service.notes.values())) or '本机'))
-    if dirty:request()
+    if pending and time.monotonic()>=nextSync and (shown==service.version or not rows):
+        pending=False
+        nextSync=time.monotonic()+1
+        request()
 def value(t,col,i):
     if not 0<=i<len(rows):return string('')
     n,k,p,_,d=rows[i]
-    isname=text(m(col,'identifier'))=='name'
+    key=text(m(col,'identifier'))
+    if key in ('modified','created'):
+        return string(dates(os.path.join(p,n),int(time.monotonic()/2))[key=='created'])
+    isname=key=='name'
     return marked((('▸   ' if d else '')+n) if isname else p,visibleQuery if isname or visiblePath else '',isname)
 def current():
     i=m(table,'selectedRow',r=I)
@@ -208,7 +268,7 @@ def copy(*_):
 def openfile(*_):launch(False)
 def reveal(*_):launch(True)
 def launch(reveal):
-    if shown!=service.version:return
+    if query()!=lastQuery:return
     p=current()
     if not p:return
     if not os.path.lexists(p):setstatus('文件已移动或暂时不可访问');return

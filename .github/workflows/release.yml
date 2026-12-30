@@ -16,6 +16,6 @@ jobs:
       - run: bash build.sh x86_64
       - run: |
           shasum -a 256 *.dmg > SHA256SUMS
-          gh release create "v0.4.0-build.${{ github.run_number }}" *.dmg SHA256SUMS --target "$GITHUB_SHA" --title "QuickFind 0.4.0 · ${{ github.run_number }}" --notes "macOS 14+ · Apple silicon (arm64) / Intel (x86_64). 本地签名，未经公证。Intel 仅交叉打包，未实机验证。Ad hoc signed, not notarized. Intel build is cross-packaged and untested on hardware."
+          gh release create "v0.5.0-build.${{ github.run_number }}" *.dmg SHA256SUMS --target "$GITHUB_SHA" --title "QuickFind 0.5.0 · ${{ github.run_number }}" --notes "macOS 14+ · Apple silicon (arm64) / Intel (x86_64). 本地签名，未经公证。Intel 仅交叉打包，未实机验证。Ad hoc signed, not notarized. Intel build is cross-packaged and untested on hardware."
         env:
           GH_TOKEN: ${{ github.token }}

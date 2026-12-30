@@ -17,7 +17,7 @@ Choose a DMG from [Releases](https://github.com/1515mamingyang-cloud/QuickFind/r
 
 Quit the old version and drag QuickFind into Applications. Builds are ad hoc signed and not notarized. If blocked, keep system protections enabled and consider running from source.
 
-## Search
+## Search\n\nBackground updates preserve the visible row and selection. Modified and created dates appear in the list, with a dash for missing values. Copy Path and Reveal in Finder are below the search field.
 
 | Query | Matches |
 |---|---|
