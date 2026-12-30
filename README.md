@@ -2,7 +2,11 @@
 
 <img src="icon.png" width="88" alt="快找">
 
-# 快找 QuickFind
+# 快找 QuickFind｜基于 Everything 搜索体验的 macOS 本地版 · 安全与隐私
+
+独立开发，非 Everything 官方移植。文件名索引和搜索均在本机完成，不上传搜索词和路径。索引以明文保存在本机，请保护好账户访问权限。
+
+**0.6.1** 滚动时暂缓后台刷新，停下后保留可见文件和选中项。
 
 在 Mac 上按文件名找文件。只记得几个字、版本号或后缀也能搜，命中文字会标黄。使用 AppKit 和 SQLite，本地建立索引，无需模型或在线服务。
 
@@ -19,7 +23,7 @@
 
 ## 安装
 
-从 [Releases](https://github.com/1515mamingyang-cloud/QuickFind/releases) 选择对应的 DMG。要求 macOS 14 或更高版本。在「关于本机」查看芯片。
+从 [Releases](https://github.com/1515mamingyang-cloud/QuickFind-Everything-Local-Privacy/releases) 选择对应的 DMG。要求 macOS 14 或更高版本。在「关于本机」查看芯片。
 
 | Mac | 文件名后缀 |
 |---|---|

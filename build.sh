@@ -35,6 +35,6 @@ if [[ "$arch" == "$(uname -m)" ]]; then
  "$exe" -I -B -S tests.py
  "$C/MacOS/QuickFind" --smoke
 fi
-out="QuickFind-0.6.0-$arch.dmg"
+out="QuickFind-0.6.1-$arch.dmg"
 hdiutil create -srcfolder "$tmp/stage" -volname QuickFind -format UDZO "$out"
 hdiutil verify "$out"

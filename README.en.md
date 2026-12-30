@@ -2,7 +2,9 @@
 
 <img src="icon.png" width="88" alt="QuickFind">
 
-# QuickFind
+# QuickFind | Everything-inspired local search for macOS · Security & privacy
+
+Independent project. Searches run locally, with no upload of queries or paths. The local index is unencrypted. Version 0.6.1 defers background updates while scrolling.
 
 Search local filenames on macOS with highlighted matches, an AppKit window and a persistent SQLite index. The interface is in Chinese. No model or cloud service is required.
 
@@ -19,7 +21,7 @@ Use Command or Shift to select multiple rows, Command-C for files, Command-L for
 
 ## Install
 
-Choose a DMG from [Releases](https://github.com/1515mamingyang-cloud/QuickFind/releases) for macOS 14 or later. Check About This Mac first.
+Choose a DMG from [Releases](https://github.com/1515mamingyang-cloud/QuickFind-Everything-Local-Privacy/releases) for macOS 14 or later. Check About This Mac first.
 
 | Processor | Filename suffix |
 |---|---|

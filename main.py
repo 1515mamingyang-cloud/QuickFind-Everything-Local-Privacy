@@ -240,6 +240,17 @@ def main():
         assert current()=='/tmp/205'
         assert abs(bounds(clip).y-y-step)<1,(y,bounds(clip).y,step)
         assert dates(time.time(),0)[0]!='—'
+        before=bounds(clip).y
+        top=int(before/step)
+        batch=list(rows)
+        gone=batch.pop(top)
+        present(batch,False)
+        assert abs(bounds(clip).y-before+step)<1
+        batch=list(rows)
+        batch.insert(0,batch.pop(int(bounds(clip).y/step)))
+        present(batch,False)
+        assert abs(bounds(clip).y-before+step)<1
+        assert current()=='/tmp/205'
         print('scroll PASS',y,bounds(clip).y)
         sortby(table,columns['name'])
         assert order=='name' and not desc
@@ -309,14 +320,16 @@ def present(new,reset):
         v(table,'setNeedsDisplay:',B(True))
         return
     wanted={(rows[i][2],rows[i][0]) for i in ids}
-    if not reset and first<len(rows):wanted.add((rows[first][2],rows[first][0]))
+    visible=range(first,min(len(rows),first+max(1,int(rect.h/step)))) if not reset else ()
+    for i in visible:wanted.add((rows[i][2],rows[i][0]))
     slots={}
     if wanted:
         for i,r in enumerate(new):
             if (r[2],r[0]) in wanted:slots[(r[2],r[0])]=i
             if len(slots)==len(wanted):break
     targets=[0] if reset else [locate(i,-1) for i in ids]
-    anchor=first if reset else locate(first,first)
+    shifts=sorted(locate(i,-1)-i for i in visible if locate(i,-1)>=0)
+    anchor=first+(shifts[len(shifts)//2] if shifts else 0)
     rows=new
     v(table,'reloadData')
     indexes=m('NSMutableIndexSet','indexSet')
@@ -337,7 +350,11 @@ def dates(mt,bt):
         except (OSError,ValueError,OverflowError):return '—'
     return fmt(mt),fmt(bt)
 
+held=None
+lastXY=None
+quietUntil=0
 def tick(*_):
+    global held,lastXY,quietUntil
     global rows,shown,visibleQuery,visiblePath
     global lastQuery,pending,nextSync
     while True:
@@ -349,13 +366,23 @@ def tick(*_):
             service.blocks[p]=blocks;service.notes[p]=n
             pending=True
         elif event[1]==service.version:
-            _,shown,new,ms=event
-            key=query()
-            visibleQuery,visiblePath=key[:2]
-            dates.cache_clear()
-            present(new,key!=lastQuery)
-            lastQuery=key
-            setstatus(f'{len(rows):,} 项   ·   {ms:.0f} ms   ·   '+(' / '.join(dict.fromkeys(service.notes.values())) or '本机'))
+            held=event
+    now=time.monotonic()
+    pos=bounds(m(scroll,'contentView'))
+    xy=(pos.x,pos.y)
+    if xy!=lastXY:
+        lastXY=xy
+        quietUntil=now+.45
+    if held and held[1]!=service.version:held=None
+    if held and (query()!=lastQuery or now>=quietUntil):
+        _,shown,new,ms=held
+        held=None
+        key=query()
+        visibleQuery,visiblePath=key[:2]
+        dates.cache_clear()
+        present(new,key!=lastQuery)
+        lastQuery=key
+        setstatus(f'{len(rows):,} 项   ·   {ms:.0f} ms   ·   '+(' / '.join(dict.fromkeys(service.notes.values())) or '本机'))
     if pending and time.monotonic()>=nextSync and (shown==service.version or not rows):
         pending=False
         nextSync=time.monotonic()+1
