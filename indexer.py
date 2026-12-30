@@ -30,11 +30,17 @@ def stamp(p):
     s=os.stat(p,follow_symlinks=False)
     if not stat.S_ISDIR(s.st_mode):raise NotADirectoryError(p)
     return f'{s.st_dev}:{s.st_ino}:{s.st_mtime_ns}:{s.st_ctime_ns}'
+def metadata(e):
+    try:
+        s=e.stat(follow_symlinks=False)
+        d=stat.S_ISDIR(s.st_mode)
+        return (e.name,d,None if d else s.st_size,s.st_mtime,getattr(s,'st_birthtime',None))
+    except OSError:return (e.name,False,None,None,None)
 def rows(p,items):
     low=norm(p)
-    return tuple((n,norm(n),p,low,d) for n,d in items)
+    return tuple((n,norm(n),p,low,d,*(meta or (None,None,None)), '文件夹' if d else os.path.splitext(n)[1][1:].upper() or '文件') for n,d,*meta in items)
 def children(block,packages=False):
-    return {os.path.join(p,n) for n,k,p,_,d in block if d and (packages or not k.endswith('.app'))}
+    return {os.path.join(p,n) for n,k,p,_,d,*_rest in block if d and (packages or not k.endswith('.app'))}
 
 class Catalog:
     def __init__(self,root,emit,stop,home=HOME,interval=1800,hidden=False,packages=False):
@@ -85,7 +91,7 @@ class Catalog:
                 before=stamp(p)
                 self.reads+=1
                 with os.scandir(p) as entries:
-                    items=[(e.name,e.is_dir(follow_symlinks=False)) for e in entries
+                    items=[metadata(e) for e in entries
                            if (self.hidden or not e.name.startswith('.')) and e.path!=self.home and e.path!=HOME and e.path not in SKIP
                            and (p!='/Volumes' or (not e.is_symlink() and local_volume(e.path)))]
                 after=stamp(p)
@@ -100,7 +106,7 @@ class Catalog:
             self.errors.discard(p)
             if before!=after:self.unstable=True
             prior=self.data.get(p)
-            if prior is not None and self.times[p]==after and before==after and len(items)==len(prior) and all(a==r[0] and b==r[4] for (a,b),r in zip(items,prior)):
+            if prior is not None and self.times[p]==after and before==after and len(items)==len(prior) and all(a[0]==r[0] and a[1:]==r[4:8] for a,r in zip(items,prior)):
                 if deep:pending.extend(children(prior,self.packages))
                 continue
             old=children(self.data.get(p,()),self.packages)
@@ -165,7 +171,7 @@ class Catalog:
                     if self.stop.is_set():return
                     if excluded(p):continue
                     if os.path.commonpath([p,self.root])!=self.root or os.path.normpath(p)!=p:continue
-                    if any(not isinstance(n,str) or n in ('.','..','') or '/' in n or chr(0) in n for n,d in json.loads(raw)):continue
+                    if any(not isinstance(n,str) or n in ('.','..','') or '/' in n or chr(0) in n for n,d,*meta in json.loads(raw)):continue
                     self.times[p]=t
                     self.data[p]=rows(p,json.loads(raw))
                 if self.data:self.snapshot('已载入缓存 · 正在核对')

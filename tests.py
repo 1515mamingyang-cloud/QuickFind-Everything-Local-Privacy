@@ -55,3 +55,21 @@ with tempfile.TemporaryDirectory() as tmp:
  assert find(data,'深层丢失') and not find(data,'离线')
  end()
  print('PASS',len(exts),'extensions, hidden, app bundle, rename, restart, lost notification')
+
+from indexer import rows
+from datetime import datetime
+now=time.time()
+data=[rows('/work',[('V10.pdf',False,2048,now,100),('V2.pdf',False,100,200,300),('draft.pdf',False,200,100,None)]),rows('/tmp',[('V2.pdf',False,70,500,600)])]
+def names(q='',**kwargs):return [r[0] for r in find(data,q,**kwargs)]
+assert names('V',column='name',descending=False)==['V2.pdf','V2.pdf','V10.pdf']
+assert names('*.pdf !draft size:>1kb')==['V10.pdf']
+assert names('dm:today')==['V10.pdf']
+assert names(column='created',descending=False)[-1]=='draft.pdf'
+assert names(column='size')[0]=='V10.pdf'
+assert names('V',kind='图片')==[]
+assert names('"V10.pdf"')==['V10.pdf']
+c={}
+find(data,'V',cachemap=c)
+data[0]=rows('/work',[('V4.pdf',False,2048,now,100)])
+assert [r[0] for r in find(data,'V',cachemap=c)]==['V4.pdf','V2.pdf']
+print('sort, metadata, filters and incremental updates PASS')

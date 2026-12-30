@@ -6,6 +6,17 @@
 
 Search local filenames on macOS with highlighted matches, an AppKit window and a persistent SQLite index. The interface is in Chinese. No model or cloud service is required.
 
+## What's new in 0.6
+
+The first launch rebuilds the index for file size, modification and creation time. Newest edits come first. Click any header to sort and again to reverse. Sorting persists, missing dates come last and names use natural number ordering.
+
+- `meeting *.pptx !draft dm:thisweek` finds slides edited this week excluding drafts.
+- `"annual report" size:>1mb` matches a phrase and filters by binary size.
+- Use `dm:` or `dc:` with today, yesterday, thisweek, thismonth or YYYY-MM-DD.
+- Try `file:`, `folder:`, `*`, `?` or the file type picker.
+
+Use Command or Shift to select multiple rows, Command-C for files, Command-L for paths, Space to preview the first item and Escape to hide. Drag files out or use the context menu. The menu bar links to Login Items for manual opt-in. Background searches reuse unchanged directory matches and sort the combined results. With fallback monitoring, content-only changes may require the next full check to update dates.
+
 ## Install
 
 Choose a DMG from [Releases](https://github.com/1515mamingyang-cloud/QuickFind/releases) for macOS 14 or later. Check About This Mac first.
@@ -17,7 +28,7 @@ Choose a DMG from [Releases](https://github.com/1515mamingyang-cloud/QuickFind/r
 
 Quit the old version and drag QuickFind into Applications. Builds are ad hoc signed and not notarized. If blocked, keep system protections enabled and consider running from source.
 
-## Search\n\nBackground updates preserve the visible row and selection. Modified and created dates appear in the list, with a dash for missing values. Copy Path and Reveal in Finder are below the search field.
+## Search
 
 | Query | Matches |
 |---|---|

@@ -5,17 +5,113 @@ from engine import Service,config,save,find,STORE
 import time,subprocess,queue,fcntl
 pool=obj('NSAutoreleasePool')
 from marks import marked,spans,bg,yellow
+from engine import TYPES,COLUMNS
+import json
+labels={'name':'名称','base':'所在目录','size':'大小','type':'类型','modified':'最后修改日期','created':'创建日期'}
+columns={}
+settings=os.path.join(STORE,'sort.json')
+order='modified';desc=True
+if '--smoke' not in sys.argv:
+    try:
+        with open(settings) as f:key,direction=json.load(f)
+        if key in labels:order,desc=key,bool(direction)
+    except (ValueError,TypeError,OSError):pass
+def headings():
+    for k,col in columns.items():
+        v(col,'setTitle:',string(labels[k]+((' ▼' if desc else ' ▲') if k==order else '')))
+def sortby(t,col):
+    global order,desc
+    k=text(m(col,'identifier'))
+    desc=not desc if order==k else k in ('modified','created','size')
+    order=k;headings();request()
+    if '--smoke' not in sys.argv:
+        with open(settings,'w') as f:json.dump([order,desc],f)
+def selected():
+    a=m(table,'selectedRowIndexes')
+    i=m(a,'firstIndex',r=I)
+    while 0<=i<len(rows):
+        yield i
+        i=m(a,'indexGreaterThanIndex:',I(i),r=I)
+def filename(i):return os.path.join(rows[i][2],rows[i][0])
+def fileurl(i):return m('NSURL','fileURLWithPath:isDirectory:',string(filename(i)),B(rows[i][4]))
+def actionRows(sender):
+    if sender and m(sender,'isKindOfClass:',C('NSMenuItem'),r=B) and m(sender,'menu')==popup:
+        i=m(table,'clickedRow',r=I)
+        if 0<=i<len(rows) and not m(table,'isRowSelected:',I(i),r=B):return [i]
+    return list(selected())
+def copyfiles(sender=None):
+    ids=actionRows(sender)
+    if not ids:return
+    a=m('NSMutableArray','array')
+    for i in ids:v(a,'addObject:',fileurl(i))
+    pb=m('NSPasteboard','generalPasteboard');v(pb,'clearContents');v(pb,'writeObjects:',a)
+def preview(sender=None):
+    ids=actionRows(sender)
+    if ids:subprocess.Popen(['/usr/bin/qlmanage','-p',filename(ids[0])],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+def hide(*_):v(window,'orderOut:',None)
+def switch():
+    if m(window,'isKeyWindow',r=B):hide()
+    else:show()
+def login(*_):
+    subprocess.Popen(['/usr/bin/open','x-apple.systempreferences:com.apple.LoginItems-Settings.extension'])
+def controls():
+    global popup,statusitem
+    popup=obj('NSMenu')
+    for title,key in [('打开','openFile:'),('快速预览','preview:'),('在访达显示','reveal:'),('复制文件','copyFiles:'),('复制路径','copyPath:')]:
+        it=m(popup,'addItemWithTitle:action:keyEquivalent:',string(title),S(key),string(''))
+        v(it,'setTarget:',delegate)
+    v(table,'setMenu:',popup)
+    v(table,'setAllowsMultipleSelection:',B(True))
+    v(table,'setDraggingSourceOperationMask:forLocal:',I(1),B(False))
+    v(table,'setDelegate:',delegate)
+    v(table,'setAutosaveName:',string('QuickFindColumns06'))
+    v(table,'setAutosaveTableColumns:',B(True))
+    if '--smoke' in sys.argv:return
+    statusitem=m(m('NSStatusBar','systemStatusBar'),'statusItemWithLength:',D(-1))
+    m(statusitem,'retain')
+    btn=m(statusitem,'button')
+    v(btn,'setTitle:',string('快找'))
+    menu=obj('NSMenu')
+    for title,key in [('显示快找','focusSearch:'),('登录时打开…（系统设置）','login:'),('退出快找','quitApp:')]:
+        it=m(menu,'addItemWithTitle:action:keyEquivalent:',string(title),S(key),string(''))
+        v(it,'setTarget:',delegate)
+    v(statusitem,'setMenu:',menu)
+def keydown(me,cmd,event):
+    code=m(event,'keyCode',r=c.c_ushort)
+    if code==49:preview()
+    elif code==53:hide()
+    elif code in (36,76):openfile()
+    elif code==8 and m(event,'modifierFlags',r=I)&(1<<20):copyfiles()
+    else:defaultkey(me,cmd,event)
+def maketable():
+    global defaultkey
+    parent=C('NSTableView')
+    cls6=newclass(parent,b'QuickFindTable',0)
+    proto=c.CFUNCTYPE(None,P,P,P)
+    defaultkey=proto(bind(lib,'class_getMethodImplementation',P,P,P)(parent,S('keyDown:')))
+    callback=proto(keydown);keep.append(callback)
+    assert method(cls6,S('keyDown:'),callback,b'v@:@')
+    register(cls6)
+    return box('QuickFindTable',0,0,920,407)
+def sizefmt(n):
+    if n is None:return '—'
+    for unit in ['B','KB','MB','GB','TB']:
+        if n<1024 or unit=='TB':return f'{n:.0f} B' if unit=='B' else f'{n:.1f} {unit}'
+        n/=1024
+
 def main():
+    global kind
     global app,window,field,table,status,scope,roots,hidden,packages,delegate,service,filterpath,dirs,menuBtn,scroll,tip
     app=m('NSApplication','sharedApplication')
     v(app,'setActivationPolicy:',I(0))
     service=Service()
     roots,hidden,packages=config() if '--smoke' not in sys.argv else ([],False,False)
-    callbacks=[('control:textView:doCommandBySelector:',command,B,[P,P,P],b'B@:@@:'),('numberOfRowsInTableView:',lambda t:len(rows),I,[P],b'q@:@'),
+    callbacks=[('tableView:didClickTableColumn:',sortby,None,[P,P],b'v@:@@'),
+        ('tableView:pasteboardWriterForRow:',lambda t,i:fileurl(i),P,[P,I],b'@@:@q'),('control:textView:doCommandBySelector:',command,B,[P,P,P],b'B@:@@:'),('numberOfRowsInTableView:',lambda t:len(rows),I,[P],b'q@:@'),
         ('tableView:objectValueForTableColumn:row:',value,P,[P,P,I],b'@@:@@q'),
         ('applicationShouldHandleReopen:hasVisibleWindows:',lambda a,b:show() or True,B,[P,B],b'B@:@B'),
         ('applicationWillTerminate:',lambda a:service.stop.set(),None,[P],b'v@:@')]
-    for name,fn in [('submit',submit),('tick',tick),('toggle',toggle),('changed',request),('controlTextDidChange',request),('openFile',openfile),('reveal',reveal),('copyPath',copy),('focusSearch',show),('quitApp',quitapp)]:
+    for name,fn in [('login',login),('preview',preview),('copyFiles',copyfiles),('submit',submit),('tick',tick),('toggle',toggle),('changed',request),('controlTextDidChange',request),('openFile',openfile),('reveal',reveal),('copyPath',copy),('focusSearch',show),('quitApp',quitapp)]:
         callbacks.append((name+':',fn,None,[P],b'v@:@'))
     delegate=target(callbacks)
     v(app,'setDelegate:',delegate)
@@ -59,7 +155,11 @@ def main():
     v(field,'setSendsWholeSearchString:',B(True))
     button(15,473,102,'复制路径','copyPath',12)
     button(120,473,143,'在访达显示  ⌘R','reveal',12)
-    menuBtn=label(276,476,210,'本机全部可访问目录',10)
+    button(265,473,75,'预览','preview',12)
+    kind=place(m(m('NSPopUpButton','alloc'),'initWithFrame:pullsDown:',Rect(341,473,145,30),B(False)),10)
+    for name in TYPES:v(kind,'addItemWithTitle:',string(name))
+    v(kind,'setTarget:',delegate);v(kind,'setAction:',S('changed:'))
+    menuBtn=kind
     v(menuBtn,'setToolTip:',string('从 / 开始，跳过虚拟设备、系统重复挂载和无权读取的目录。'))
     filterpath=button(503,473,93,'匹配路径','changed',9,True)
     dirs=button(601,473,94,'仅文件夹','changed',9,True)
@@ -67,14 +167,17 @@ def main():
     tip=button(802,473,106,'应用包内部','toggle',9,True)
     v(scope,'setState:',I(hidden));v(tip,'setState:',I(packages))
     scroll=place(box('NSScrollView',0,55,920,407),18)
+    v(scroll,'setHasHorizontalScroller:',B(True))
     v(scroll,'setHasVerticalScroller:',B(True));v(scroll,'setAutohidesScrollers:',B(True))
-    table=box('NSTableView',0,0,920,407)
-    for key,title,width in [('name','名称',330),('base','所在目录',242),('modified','最后修改日期',148),('created','创建日期',148)]:
+    table=maketable()
+    for key,title,width in [('name','名称',246),('base','所在目录',174),('type','类型',64),('size','大小',78),('modified','最后修改日期',148),('created','创建日期',148)]:
         col=m(m('NSTableColumn','alloc'),'initWithIdentifier:',string(key))
         v(col,'setTitle:',string(title));v(col,'setWidth:',D(width))
-        v(col,'setMinWidth:',D(144 if key in ('modified','created') else 110));v(col,'setEditable:',B(False))
+        v(col,'setMinWidth:',D(144 if key in ('modified','created') else 54));v(col,'setEditable:',B(False))
         v(m(col,'dataCell'),'setLineBreakMode:',I(5))
+        columns[key]=col
         v(table,'addTableColumn:',col)
+    headings();controls()
     v(table,'setUsesAlternatingRowBackgroundColors:',B(True))
     v(table,'setColumnAutoresizingStyle:',I(1))
     v(table,'setRowHeight:',D(24))
@@ -86,7 +189,7 @@ def main():
     v(window,'setInitialFirstResponder:',field)
     v(app,'setApplicationIconImage:',m(m('NSImage','alloc'),'initWithContentsOfFile:',string(os.path.join(os.path.dirname(__file__),'QuickFind.icns'))))
     v(app,'finishLaunching')
-    try:active=hotkey(show)
+    try:active=hotkey(switch)
     except Exception:active=False
     if active:v(window,'setTitle:',string('快找   ·   QuickFind      ⌥ Space'))
     else:v(window,'setTitle:',string('快找   ·   QuickFind      ⌘ F'))
@@ -136,8 +239,12 @@ def main():
         present([sample[-1]]+sample[:-1],False)
         assert current()=='/tmp/205'
         assert abs(bounds(clip).y-y-step)<1,(y,bounds(clip).y,step)
-        assert dates(__file__,0)[0]!='—'
+        assert dates(time.time(),0)[0]!='—'
         print('scroll PASS',y,bounds(clip).y)
+        sortby(table,columns['name'])
+        assert order=='name' and not desc
+        sortby(table,columns['name'])
+        assert desc
         print('window + table + search ready, hotkey',active,flush=True);return
     v(app,'run')
 class Size(c.Structure):
@@ -168,6 +275,7 @@ def toggle(*_):
     hidden=bool(m(scope,'state',r=I));packages=bool(m(tip,'state',r=I))
     change()
 def command(control,editor,action):
+    if action==S('cancelOperation:'):hide();return True
     if action==S('moveDown:') and rows:
         v(window,'makeFirstResponder:',table)
         return True
@@ -180,12 +288,12 @@ def submit(*_):
     if m(ev,'type',r=I)==10 and m(ev,'keyCode',r=c.c_ushort) in (36,76):openfile()
 def request(*_):
     if _:service.check()
-    service.request(text(m(field,'stringValue')),m(filterpath,'state',r=I),m(dirs,'state',r=I))
+    service.request(*query())
 lastQuery=None
 pending=False
 nextSync=0
 def query():
-    return text(m(field,'stringValue')),bool(m(filterpath,'state',r=I)),bool(m(dirs,'state',r=I))
+    return text(m(field,'stringValue')),bool(m(filterpath,'state',r=I)),bool(m(dirs,'state',r=I)),text(m(kind,'titleOfSelectedItem')),order,desc
 
 def present(new,reset):
     global rows
@@ -193,21 +301,28 @@ def present(new,reset):
     rect=bounds(clip)
     step=m(table,'rowHeight',r=D)+m(table,'intercellSpacing',r=Size).h
     first=max(0,int(rect.y/step))
-    selected=m(table,'selectedRow',r=I)
+    ids=[] if reset else list(selected())
     def locate(old,fallback):
         if not 0<=old<len(rows):return fallback
-        try:return new.index(rows[old])
-        except ValueError:return fallback
-    if not reset and rows==new:
+        return slots.get((rows[old][2],rows[old][0]),fallback)
+    if not reset and len(rows)==len(new) and all(a is b for a,b in zip(rows,new)):
         v(table,'setNeedsDisplay:',B(True))
         return
-    target=0 if reset else locate(selected,-1)
+    wanted={(rows[i][2],rows[i][0]) for i in ids}
+    if not reset and first<len(rows):wanted.add((rows[first][2],rows[first][0]))
+    slots={}
+    if wanted:
+        for i,r in enumerate(new):
+            if (r[2],r[0]) in wanted:slots[(r[2],r[0])]=i
+            if len(slots)==len(wanted):break
+    targets=[0] if reset else [locate(i,-1) for i in ids]
     anchor=first if reset else locate(first,first)
     rows=new
     v(table,'reloadData')
-    if rows and target>=0:
-        v(table,'selectRowIndexes:byExtendingSelection:',m('NSIndexSet','indexSetWithIndex:',I(target)),B(False))
-    else:v(table,'deselectAll:',None)
+    indexes=m('NSMutableIndexSet','indexSet')
+    for i in targets:
+        if 0<=i<len(rows):v(indexes,'addIndex:',I(i))
+    v(table,'selectRowIndexes:byExtendingSelection:',indexes,B(False))
     if reset:
         if rows:v(table,'scrollRowToVisible:',I(0))
     else:
@@ -215,14 +330,12 @@ def present(new,reset):
         v(scroll,'reflectScrolledClipView:',clip)
 
 @lru_cache(512)
-def dates(path,bucket):
+def dates(mt,bt):
     def fmt(t):
         if not t:return '—'
         try:return time.strftime('%Y-%m-%d %H:%M',time.localtime(t))
         except (OSError,ValueError,OverflowError):return '—'
-    try:s=os.lstat(path)
-    except OSError:return '—','—'
-    return fmt(s.st_mtime),fmt(getattr(s,'st_birthtime',None))
+    return fmt(mt),fmt(bt)
 
 def tick(*_):
     global rows,shown,visibleQuery,visiblePath
@@ -238,7 +351,7 @@ def tick(*_):
         elif event[1]==service.version:
             _,shown,new,ms=event
             key=query()
-            visibleQuery,visiblePath,_=key
+            visibleQuery,visiblePath=key[:2]
             dates.cache_clear()
             present(new,key!=lastQuery)
             lastQuery=key
@@ -249,10 +362,12 @@ def tick(*_):
         request()
 def value(t,col,i):
     if not 0<=i<len(rows):return string('')
-    n,k,p,_,d=rows[i]
+    n,k,p,_,d,size,mt,bt,typ=rows[i]
     key=text(m(col,'identifier'))
+    if key=='type':return string(typ)
+    if key=='size':return string(sizefmt(size))
     if key in ('modified','created'):
-        return string(dates(os.path.join(p,n),int(time.monotonic()/2))[key=='created'])
+        return string(dates(mt,bt)[key=='created'])
     isname=key=='name'
     return marked((('▸   ' if d else '')+n) if isname else p,visibleQuery if isname or visiblePath else '',isname)
 def current():
@@ -260,17 +375,18 @@ def current():
     if 0<=i<len(rows):
         row=rows[i]
         return os.path.join(row[2],row[0])
-def copy(*_):
-    p=current()
+def copy(sender=None):
+    p='\n'.join(filename(i) for i in actionRows(sender))
     if p:
         pb=m('NSPasteboard','generalPasteboard')
         v(pb,'clearContents');v(pb,'setString:forType:',string(p),string('public.utf8-plain-text'))
-def openfile(*_):launch(False)
-def reveal(*_):launch(True)
-def launch(reveal):
+def openfile(sender=None):launch(False,sender)
+def reveal(sender=None):launch(True,sender)
+def launch(reveal,sender):
     if query()!=lastQuery:return
-    p=current()
-    if not p:return
+    ids=actionRows(sender)
+    if not ids:return
+    p=filename(ids[0])
     if not os.path.lexists(p):setstatus('文件已移动或暂时不可访问');return
     real=os.path.realpath(p)
     inside=any(os.path.commonpath([r,real])==r for r in roots)
